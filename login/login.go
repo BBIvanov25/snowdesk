@@ -1,3 +1,5 @@
+//go:build darwin
+
 // Package login turns "start at login" on and off with a per-user
 // LaunchAgent: a plist in ~/Library/LaunchAgents that launchd reads at
 // login. It needs no app bundle and no permissions.

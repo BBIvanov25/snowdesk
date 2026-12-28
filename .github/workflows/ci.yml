@@ -1,22 +1,19 @@
 name: CI
-
-on:
-  push:
-    branches: [main]
-  pull_request:
-
+on: [push, pull_request]
 permissions:
   contents: read
-
 jobs:
   test:
-    runs-on: macos-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Vet and test
-        run: make test
-      - name: Build the app
-        run: make app
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go build -trimpath -ldflags="-H=windowsgui" -o build/SnowDesk.exe .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SnowDesk-windows-amd64
+          path: build/SnowDesk.exe

@@ -1,34 +1,29 @@
 name: Release
-
-# Push a tag like v1.1 to build the universal app and attach it to that
-# release. Bump CFBundleShortVersionString in packaging/Info.plist first.
 on:
   push:
     tags: ["v*"]
-
 permissions:
   contents: write
-
 jobs:
   release:
-    runs-on: macos-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Test
-        run: make test
-      - name: Build universal app
-        run: make release
-      - name: Publish
+      - run: go test ./...
+      - run: go build -trimpath -ldflags="-H=windowsgui" -o build/SnowDesk.exe .
+      - name: Publish Windows ZIP
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          zip=$(ls build/SnowDesk-*.zip)
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          $zip = "build/SnowDesk-$TAG-windows-amd64.zip"
+          Compress-Archive -Path build/SnowDesk.exe,README.md,LICENSE -DestinationPath $zip
+          gh release view "$TAG" *> $null
+          if ($LASTEXITCODE -eq 0) {
             gh release upload "$TAG" "$zip" --clobber
-          else
-            gh release create "$TAG" "$zip" --title "SnowDesk ${TAG#v}" --generate-notes
-          fi
+          } else {
+            gh release create "$TAG" "$zip" --title "SnowDesk $TAG" --generate-notes
+          }
