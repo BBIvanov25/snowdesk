@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -44,7 +45,8 @@ func notify(action uintptr) bool {
 var cfg = struct {
 	snow.Settings
 	Opacity byte
-}{snow.DefaultSettings(), 255}
+	FPS     int
+}{snow.DefaultSettings(), 255, 30}
 var settingsFile string
 
 func loadSettings() {
@@ -55,7 +57,11 @@ func loadSettings() {
 	settingsFile = filepath.Join(dir, "SnowDesk", "settings.json")
 	data, err := os.ReadFile(settingsFile)
 	temp := cfg
+	temp.FPS = 30
 	if err == nil && json.Unmarshal(data, &temp) == nil && temp.Opacity > 0 {
+		if temp.FPS != 60 && temp.FPS != 120 {
+			temp.FPS = 30
+		}
 		cfg = temp
 	}
 }
@@ -100,6 +106,14 @@ func toggleStartup(on bool) error {
 	return k.SetStringValue("SnowDesk", `"`+path+`"`)
 }
 
+func setFPS(fps int) {
+	cfg.FPS = fps
+	if !paused {
+		frameTicker.Reset(time.Second / time.Duration(fps))
+	}
+	save()
+}
+
 func menu() {
 	popup := func() uintptr { h, _, _ := user.NewProc("CreatePopupMenu").Call(); return h }
 	root := popup()
@@ -130,6 +144,10 @@ func menu() {
 	for i, v := range []byte{102, 179, 255} {
 		add(opacity, []string{"40%", "70%", "100%"}[i], cfg.Opacity == v, func() { cfg.Opacity = v; save() })
 	}
+	rates := sub("Frame rate")
+	for _, fps := range []int{30, 60, 120} {
+		add(rates, fmt.Sprintf("%d FPS", fps), cfg.FPS == fps, func() { setFPS(fps) })
+	}
 	add(root, "Pile up on windows", cfg.Piles, func() { cfg.Piles = !cfg.Piles; save() })
 	decor := sub("Decorations")
 	for _, option := range []struct {
@@ -150,7 +168,10 @@ func menu() {
 	add(root, "Pause", paused, func() {
 		paused = !paused
 		if paused {
+			frameTicker.Stop()
 			hide()
+		} else {
+			frameTicker.Reset(time.Second / time.Duration(cfg.FPS))
 		}
 	})
 	add(root, "Quit SnowDesk", false, func() { user.NewProc("PostQuitMessage").Call(0) })

@@ -30,7 +30,7 @@ const (
 	edgeTaper   = 14.0   // pile tapers to zero over this distance at window corners
 	flakeCap    = 400    // spawn new flakes only below this count
 	hardCap     = 2000   // absolute flake limit, including shed snow
-	spawnRate   = 90.0   // new flakes per second
+	spawnRate   = 90.0   // maximum new flakes per second at normal amount
 	gravity     = 120.0  // pt/s²
 	drag        = 2.0    // 1/s; falling terminal speed = gravity/drag
 	flingSpeed  = 350.0  // window speed (pt/s) that throws its pile off
@@ -99,7 +99,7 @@ type Sim struct {
 
 // Settings are the user-adjustable knobs.
 type Settings struct {
-	Amount       float64 // snowfall multiplier; 1 = normal (90 flakes/s, 400 on screen)
+	Amount       float64 // snowfall multiplier; 1 = normal (up to 400 on screen)
 	Size         float64 // flake radius multiplier; 1 = normal
 	Piles        bool    // snow builds up on windows and the Dock
 	Lights       bool    // Christmas lights along window top edges
@@ -511,8 +511,12 @@ func (s *Sim) Step(dt float64, cursor Point) {
 }
 
 func (s *Sim) spawn(dt float64) {
-	s.spawnAcc += spawnRate * s.cfg.Amount * dt
 	limit := int(flakeCap * s.cfg.Amount)
+	// Spread arrivals over a full fall instead of filling the cap in one
+	// burst. Allow for the five-pixel margins and slower initial velocities.
+	fallTime := (s.H+10)/(gravity/drag) + 0.25
+	rate := min(spawnRate*s.cfg.Amount, float64(limit)/fallTime)
+	s.spawnAcc += rate * dt
 	for ; s.spawnAcc >= 1; s.spawnAcc-- {
 		if len(s.flakes) >= limit {
 			continue

@@ -521,3 +521,26 @@ func TestDecorationsStayVisibleDuringSlide(t *testing.T) {
 		t.Error("slide not over one update after the windows stopped")
 	}
 }
+
+func TestContinuousSnowfall(t *testing.T) {
+	for _, fps := range []int{30, 60, 120} {
+		s := New(1920, 1080, 42)
+		s.Configure(Settings{Amount: 1, Size: 1})
+		// Observe new arrivals across two full trips down the screen.
+		for second := 1; second <= 40; second++ {
+			for range fps {
+				s.Step(1/float64(fps), Point{-100, -100})
+			}
+			fresh := 0
+			for _, f := range s.flakes {
+				if f.y < 55 {
+					fresh++
+				}
+			}
+			if fresh < 12 || fresh > 32 {
+				t.Errorf("%d FPS at %ds: %d flakes in top band, %d total", fps, second, fresh, len(s.flakes))
+				break
+			}
+		}
+	}
+}

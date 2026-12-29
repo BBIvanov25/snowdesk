@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"fmt"
 	"runtime"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -74,6 +75,29 @@ func main() {
 	}
 }
 
+const frameMessage = 0x8002
+
+var frameTicker *time.Ticker
+var framePending atomic.Bool
+
+// WM_TIMER cannot schedule the sub-10 ms interval needed for 120 FPS.
+// Keep at most one frame queued when the UI thread falls behind.
+func scheduleFrames(hwnd uintptr, ticks <-chan time.Time, done <-chan struct{}) {
+	post := user.NewProc("PostMessageW")
+	for {
+		select {
+		case <-done:
+			return
+		case <-ticks:
+			if framePending.CompareAndSwap(false, true) {
+				if ok, _, _ := post.Call(hwnd, frameMessage, 0, 0); ok == 0 {
+					framePending.Store(false)
+				}
+			}
+		}
+	}
+}
+
 func run() error {
 	user.NewProc("SetProcessDPIAware").Call()
 	instance, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW").Call(0)
@@ -123,9 +147,11 @@ func run() error {
 		return fmt.Errorf("Could not add the SnowDesk notification icon")
 	}
 	defer notify(2)
-	if ok, _, err := user.NewProc("SetTimer").Call(overlay, 1, 33, 0); ok == 0 {
-		return err
-	}
+	frameTicker = time.NewTicker(time.Second / time.Duration(cfg.FPS))
+	defer frameTicker.Stop()
+	done := make(chan struct{})
+	defer close(done)
+	go scheduleFrames(overlay, frameTicker.C, done)
 	var msg message
 	get, dispatch := user.NewProc("GetMessageW"), user.NewProc("DispatchMessageW")
 	for {
@@ -182,10 +208,12 @@ func mouse() point {
 
 func windowProc(h, m, w, l uintptr) uintptr {
 	switch m {
-	case 0x113: // WM_TIMER
+	case frameMessage:
+		framePending.Store(false)
 		if !paused {
 			if err := tick(); err != nil {
 				paused = true
+				frameTicker.Stop()
 				hide()
 				alert(err)
 			}
