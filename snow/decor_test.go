@@ -192,3 +192,23 @@ func TestCountdown(t *testing.T) {
 		}
 	}
 }
+
+func TestLightWireReachesBothCorners(t *testing.T) {
+	for _, width := range []float64{125, 490, 513} {
+		s := New(1000, 800, 1)
+		s.Configure(only(func(c *Settings) { c.Lights = true }))
+		s.SetWindows([]Window{{ID: 1, Bounds: Rect{100, 200, width, 300}}}, Rect{}, 0)
+		f := frame{dots: make([]float32, 5000), tris: make([]float32, 10000)}
+		s.drawLights(&f)
+		end := float32(100)
+		for i := 0; i < f.nt; i += 6 * VertFloats {
+			if f.tris[i] != end {
+				t.Fatalf("width %v: wire jumps from %v to %v", width, end, f.tris[i])
+			}
+			end = f.tris[i+VertFloats]
+		}
+		if end != float32(100+width) || f.nd == 0 || f.dots[0] > 110 || f.dots[f.nd-DotFloats] < end-10 {
+			t.Errorf("width %v: incomplete string ending at %v", width, end)
+		}
+	}
+}

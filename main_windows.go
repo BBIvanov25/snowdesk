@@ -295,6 +295,24 @@ func tick() error {
 	return nil
 }
 
+func skipWindow(class string, ws, ex uintptr) bool {
+	switch class {
+	case "Progman", "WorkerW", "Shell_SecondaryTrayWnd", "tooltips_class32", "#32768", "ComboLBox", "SysShadow":
+		return true
+	}
+	const (
+		toolWindow = 0x80
+		noActivate = 0x08000000
+		popup      = 0x80000000
+		caption    = 0x00c00000
+		thickFrame = 0x00040000
+		appWindow  = 0x40000
+	)
+	// Browsers also use their regular window class for transient popups.
+	return ex&(toolWindow|noActivate) != 0 ||
+		(ws&popup != 0 && ws&caption != caption && ws&thickFrame == 0 && ex&appWindow == 0)
+}
+
 // EnumWindows visits top-level windows in stacking order.
 func visitWindow(h, _ uintptr) uintptr {
 	if h == overlay || h == catcher {
@@ -309,12 +327,12 @@ func visitWindow(h, _ uintptr) uintptr {
 	var name [64]uint16
 	className.Call(h, uintptr(unsafe.Pointer(&name)), 64)
 	class := windows.UTF16ToString(name[:])
-	switch class {
-	case "Progman", "WorkerW", "Shell_SecondaryTrayWnd":
-		return 1
-	}
-	if ex, _, _ := style.Call(h, ^uintptr(19)); class != "Shell_TrayWnd" && ex&0x80 != 0 {
-		return 1
+	if class != "Shell_TrayWnd" {
+		ex, _, _ := style.Call(h, ^uintptr(19)) // GWL_EXSTYLE
+		ws, _, _ := style.Call(h, ^uintptr(15)) // GWL_STYLE
+		if skipWindow(class, ws, ex) {
+			return 1
+		}
 	}
 	var cloaked uint32
 	dwm.Call(h, 14, uintptr(unsafe.Pointer(&cloaked)), 4)

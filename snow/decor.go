@@ -5,13 +5,9 @@ import "math"
 // Christmas decorations: lights, icicles, wind, cursor sparkles, frost.
 
 const (
-	// Lights hang from the top edge of each window, skipping the traffic
-	// light buttons on the left.
-	lightsSkipLeft = 90.0
-	lightsMinWidth = 220.0
-	hookGap        = 70.0
-	wireSag        = 7.0
-	bulbGap        = 14.0
+	hookGap     = 70.0
+	wireSag     = 7.0
+	bulbsPerRun = 5
 
 	icicleGrowTime = 80.0 // seconds for an icicle to reach full length
 
@@ -101,9 +97,9 @@ func (s *Sim) drawIcicles(f *frame) {
 
 // --- lights ----------------------------------------------------------------
 
-// wireY is the sagging wire's height at x between hooks h0 and h0+hookGap.
-func wireY(top, h0, x float64) float64 {
-	u := (x - h0) / hookGap
+// wireY is the sagging wire's height at x between adjacent hooks.
+func wireY(top, h0, gap, x float64) float64 {
+	u := (x - h0) / gap
 	return top + 2 + wireSag*4*u*(1-u)
 }
 
@@ -114,34 +110,39 @@ func (s *Sim) drawLights(f *frame) {
 	wire := rgba{0.08, 0.16, 0.1, 0.9}
 	for id, p := range s.piles {
 		b := p.bounds
-		if id == DockID || b.W < lightsMinWidth || len(p.spans) == 0 {
+		if id == DockID || b.W <= 0 || len(p.spans) == 0 {
 			continue
 		}
-		start, end := b.X+lightsSkipLeft, b.X+b.W-20
-		// Wire: short straight pieces along each sagging run.
-		for x := start; x+3 < end; x += 4 {
-			h0 := start + math.Floor((x-start)/hookGap)*hookGap
-			x1 := math.Min(x+4, h0+hookGap)
-			if !inSpans(p.spans, x) || !inSpans(p.spans, x1) {
-				continue
+		// Fit whole runs to the window so both corners end at a hook.
+		runs := max(1, int(math.Round(b.W/hookGap)))
+		gap := b.W / float64(runs)
+		for run := 0; run < runs; run++ {
+			h0 := b.X + float64(run)*gap
+			h1 := b.X + float64(run+1)*gap
+			for _, span := range p.spans {
+				end := math.Min(h1, span[1])
+				for x := math.Max(h0, span[0]); x < end; {
+					x1 := math.Min(x+4, end)
+					y0, y1 := wireY(b.Y, h0, gap, x), wireY(b.Y, h0, gap, x1)
+					f.quad(x, y0-0.6, x1, y1-0.6, x1, y1+0.6, x, y0+0.6, wire)
+					x = x1
+				}
 			}
-			y0, y1 := wireY(b.Y, h0, x), wireY(b.Y, h0, x1)
-			f.quad(x, y0-0.6, x1, y1-0.6, x1, y1+0.6, x, y0+0.6, wire)
-		}
-		// Bulbs: a chasing twinkle runs along the string.
-		for i, x := 0, start+bulbGap/2; x < end; i, x = i+1, x+bulbGap {
-			if !inSpans(p.spans, x) {
-				continue
+			for j := 0; j < bulbsPerRun; j++ {
+				i := run*bulbsPerRun + j
+				x := h0 + (float64(j)+0.5)*gap/bulbsPerRun
+				if !inSpans(p.spans, x) {
+					continue
+				}
+				y := wireY(b.Y, h0, gap, x) + 3
+				lit := 0.35 + 0.65*(0.5+0.5*math.Sin(s.t*3-float64(i)*0.9))
+				c := bulbColors[i%len(bulbColors)]
+				glow := rgba{c[0], c[1], c[2], float32(0.35 * lit)}
+				mix := float32(lit * 0.45) // hot bulbs go a little white
+				core := rgba{c[0] + (1-c[0])*mix, c[1] + (1-c[1])*mix, c[2] + (1-c[2])*mix, 1}
+				f.dot(x, y, 8, 0, glow)
+				f.dot(x, y, 2.6, 0.6, core)
 			}
-			h0 := start + math.Floor((x-start)/hookGap)*hookGap
-			y := wireY(b.Y, h0, x) + 3
-			lit := 0.35 + 0.65*(0.5+0.5*math.Sin(s.t*3-float64(i)*0.9))
-			c := bulbColors[i%len(bulbColors)]
-			glow := rgba{c[0], c[1], c[2], float32(0.35 * lit)}
-			mix := float32(lit * 0.45) // hot bulbs go a little white
-			core := rgba{c[0] + (1-c[0])*mix, c[1] + (1-c[1])*mix, c[2] + (1-c[2])*mix, 1}
-			f.dot(x, y, 8, 0, glow)
-			f.dot(x, y, 2.6, 0.6, core)
 		}
 	}
 }
